@@ -1,0 +1,349 @@
+
+#include <stdio.h>
+#include <string.h>
+
+#define N 6
+#define R 4
+#define INF 99999
+
+// DISASTER LOCATIONS
+char *places[N] = {
+    "Rescue Camp",
+    "City Hospital",
+    "Railway Station",
+    "Market Area",
+    "School",
+    "Industrial Area"
+};
+
+// GRAPH: ROAD DISTANCES
+int graph[N][N] = {
+    {0, 4, 2, 0, 0, 0},
+    {4, 0, 1, 5, 0, 0},
+    {2, 1, 0, 8, 10, 0},
+    {0, 5, 8, 0, 2, 6},
+    {0, 0, 10, 2, 0, 3},
+    {0, 0, 0, 6, 3, 0}
+};
+
+// RESCUE REQUEST DETAILS
+typedef struct {
+    char location[40];
+    int urgency;
+    int kitsNeeded;
+    int peopleAffected;
+} Request;
+
+Request requests[R] = {
+    {"City Hospital", 5, 4, 120},
+    {"Market Area", 3, 3, 75},
+    {"School", 4, 5, 100},
+    {"Industrial Area", 2, 2, 40}
+};
+
+// QUEUE
+int queue[R];
+int front = 0, rear = -1, count = 0;
+
+void enqueue(int value) {
+    if (count == R)
+        return;
+
+    rear = (rear + 1) % R;
+    queue[rear] = value;
+    count++;
+}
+
+int dequeue() {
+    int value = queue[front];
+    front = (front + 1) % R;
+    count--;
+    return value;
+}
+
+// PRIORITY QUEUE
+int heap[R];
+int heapSize = 0;
+
+void insertPriority(int value) {
+    int i = heapSize++;
+    heap[i] = value;
+
+    while (i > 0) {
+        int p = (i - 1) / 2;
+
+        if (requests[heap[p]].urgency >=
+            requests[heap[i]].urgency)
+            break;
+
+        int temp = heap[p];
+        heap[p] = heap[i];
+        heap[i] = temp;
+        i = p;
+    }
+}
+
+int removePriority() {
+    int result = heap[0];
+    heap[0] = heap[--heapSize];
+
+    int i = 0;
+
+    while (1) {
+        int left = 2 * i + 1;
+        int right = 2 * i + 2;
+        int largest = i;
+
+        if (left < heapSize &&
+            requests[heap[left]].urgency >
+            requests[heap[largest]].urgency)
+            largest = left;
+
+        if (right < heapSize &&
+            requests[heap[right]].urgency >
+            requests[heap[largest]].urgency)
+            largest = right;
+
+        if (largest == i)
+            break;
+
+        int temp = heap[i];
+        heap[i] = heap[largest];
+        heap[largest] = temp;
+        i = largest;
+    }
+
+    return result;
+}
+
+// DIJKSTRA'S SHORTEST PATH ALGORITHM
+void dijkstra(int source, int dist[], int parent[]) {
+    int visited[N] = {0};
+
+    for (int i = 0; i < N; i++) {
+        dist[i] = INF;
+        parent[i] = -1;
+    }
+
+    dist[source] = 0;
+
+    for (int i = 0; i < N; i++) {
+        int u = -1;
+
+        for (int j = 0; j < N; j++) {
+            if (!visited[j] &&
+                (u == -1 || dist[j] < dist[u]))
+                u = j;
+        }
+
+        if (u == -1 || dist[u] == INF)
+            break;
+
+        visited[u] = 1;
+
+        for (int v = 0; v < N; v++) {
+            if (graph[u][v] > 0 &&
+                !visited[v] &&
+                dist[u] + graph[u][v] < dist[v]) {
+
+                dist[v] = dist[u] + graph[u][v];
+                parent[v] = u;
+            }
+        }
+    }
+}
+
+// DISPLAY SHORTEST ROUTE
+void printPath(int parent[], int node) {
+    if (node == -1)
+        return;
+
+    printPath(parent, parent[node]);
+    printf("%s", places[node]);
+
+    if (node != 0)
+        printf(" -> ");
+}
+
+// SORT LOCATIONS BY DISTANCE
+void sortLocations(int order[], int dist[]) {
+    for (int i = 0; i < N; i++)
+        order[i] = i;
+
+    for (int i = 0; i < N - 1; i++) {
+        for (int j = 0; j < N - i - 1; j++) {
+            if (dist[order[j]] > dist[order[j + 1]]) {
+                int temp = order[j];
+                order[j] = order[j + 1];
+                order[j + 1] = temp;
+            }
+        }
+    }
+}
+
+// MAIN PROGRAM
+int main() {
+
+    int dist[N], parent[N], order[N];
+
+    int totalKits = 10;
+    int allocated[R] = {0};
+    int pending[R] = {0};
+
+    int processingOrder[R];
+    int processed = 0;
+    int totalPeople = 0;
+    int totalRequired = 0;
+    int totalAllocated = 0;
+
+    // CALCULATE SHORTEST ROUTES
+    dijkstra(0, dist, parent);
+
+    // SORT LOCATIONS
+    sortLocations(order, dist);
+
+    // ADD REQUESTS TO QUEUE
+    for (int i = 0; i < R; i++)
+        enqueue(i);
+
+    // TRANSFER TO PRIORITY QUEUE
+    while (count > 0)
+        insertPriority(dequeue());
+
+    // GREEDY RESOURCE ALLOCATION
+    while (heapSize > 0) {
+
+        int id = removePriority();
+
+        processingOrder[processed++] = id;
+
+        int need = requests[id].kitsNeeded;
+
+        if (totalKits >= need) {
+            allocated[id] = need;
+            totalKits -= need;
+        } else {
+            allocated[id] = totalKits;
+            totalKits = 0;
+        }
+
+        pending[id] = need - allocated[id];
+
+        totalRequired += need;
+        totalAllocated += allocated[id];
+        totalPeople += requests[id].peopleAffected;
+    }
+
+    // DISPLAY OUTPUT
+    printf("\n");
+    printf("====================================================\n");
+    printf("       DISASTER RESCUE RESOURCE ALLOCATION\n");
+    printf("====================================================\n");
+
+    printf("\n              EMERGENCY MANAGEMENT REPORT\n");
+    printf("----------------------------------------------------\n");
+
+    printf("\n1. AFFECTED DISASTER AREAS\n");
+    printf("----------------------------------------------------\n");
+
+    for (int i = 0; i < R; i++) {
+        printf("%d. %-20s | People affected: %d\n",
+            i + 1,
+            requests[i].location,
+            requests[i].peopleAffected);
+    }
+
+    printf("\nTotal affected people: %d\n", totalPeople);
+
+    printf("\n2. SHORTEST RESCUE ROUTES\n");
+    printf("----------------------------------------------------\n");
+
+    for (int i = 0; i < N; i++) {
+
+        int id = order[i];
+
+        printf("\nLocation: %s\n", places[id]);
+
+        if (dist[id] == INF) {
+            printf("No available route.\n");
+        } else {
+            printf("Shortest distance: %d km\n", dist[id]);
+            printf("Rescue route: ");
+            printPath(parent, id);
+            printf("\n");
+        }
+    }
+
+    printf("\n3. RESCUE REQUIREMENTS AND ALLOCATION\n");
+    printf("----------------------------------------------------\n");
+
+    printf("%-20s %-10s %-10s %-10s\n",
+        "Area", "Urgency", "Required", "Allocated");
+
+    printf("----------------------------------------------------\n");
+
+    for (int i = 0; i < processed; i++) {
+
+        int id = processingOrder[i];
+
+        printf("%-20s %-10d %-10d %-10d\n",
+            requests[id].location,
+            requests[id].urgency,
+            requests[id].kitsNeeded,
+            allocated[id]);
+    }
+
+    printf("\n4. PENDING RESOURCE REQUIREMENTS\n");
+    printf("----------------------------------------------------\n");
+
+    for (int i = 0; i < R; i++) {
+
+        if (pending[i] > 0) {
+            printf("%-20s : %d medical kits pending\n",
+                requests[i].location,
+                pending[i]);
+        } else {
+            printf("%-20s : All requirements fulfilled\n",
+                requests[i].location);
+        }
+    }
+
+    printf("\n5. EMERGENCY PRIORITY ORDER\n");
+    printf("----------------------------------------------------\n");
+
+    for (int i = 0; i < processed; i++) {
+
+        int id = processingOrder[i];
+
+        printf("%d. %s (Urgency: %d/5)\n",
+            i + 1,
+            requests[id].location,
+            requests[id].urgency);
+    }
+
+    printf("\n6. RESOURCE SUMMARY\n");
+    printf("----------------------------------------------------\n");
+
+    printf("Initially available medical kits : 10\n");
+    printf("Total kits required               : %d\n", totalRequired);
+    printf("Total kits allocated              : %d\n", totalAllocated);
+    printf("Remaining medical kits            : %d\n", totalKits);
+
+    printf("\n7. RESCUE STATUS\n");
+    printf("----------------------------------------------------\n");
+
+    if (totalKits == 0)
+        printf("All available medical kits have been allocated.\n");
+    else
+        printf("Some medical kits are still available.\n");
+
+    printf("\nAreas requiring additional support:\n");
+
+    for (int i = 0; i < R; i++) {
+        if (pending[i] > 0)
+            printf("- %s needs %d more medical kits.\n",
+                requests[i].location, pending[i]);
+    }
+
+    return 0;
+}
